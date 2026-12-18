@@ -140,7 +140,7 @@ sudo ufw allow 'Nginx Full'                # лише якщо ufw увімкн�
 ### 4. Код і `.env`
 
 ```bash
-git clone <адреса цього репозиторію> ~/trello-mcp
+git clone https://github.com/yuri-mish/trello-mcp-server.git ~/trello-mcp
 cd ~/trello-mcp
 mkdir -p data logs
 cp .env.example .env

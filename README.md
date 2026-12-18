@@ -6,7 +6,7 @@
 конектор Trello вимагає workspaceId і з гостьовими дошками не працює.
 
 **Щоб поставити собі, потрібні лише найпростіший VPS (від 512 МБ пам'яті) і домен або піддомен, що на нього вказує.**
-Решту — Docker, HTTPS, підключення до claude.ai — покроково описано в розділі [«Встановлення на новий сервер»](#встановлення-на-новий-сервер).
+Встановлюється однією командою — див. розділ [«Встановлення на новий сервер»](#встановлення-на-новий-сервер).
 
 ## Підключення (один раз)
 
@@ -88,164 +88,29 @@ nginx-vhost `trello.example.com` окремим файлом, сертифіка
 
 ## Встановлення на новий сервер
 
-Покроково, від чистого сервера до підключеного конектора. Приклади — для Ubuntu 22.04 / 24.04,
-усі команди виконуються на сервері.
+Що потрібно:
 
-**У налаштуваннях домен вписується лише один раз — у `.env`, рядок `PUBLIC_URL`.** Але він має
-збігатися всюди, де потрібен. Приклад: ви вибрали домен `trello.example.org`:
+- найпростіший VPS з Ubuntu 22.04 / 24.04, від 512 МБ пам'яті;
+- домен або піддомен, що вказує на IP цього сервера;
+- ключ і токен Trello — скрипт покаже, де їх узяти, і сам перевірить.
 
-| Де | Що там має бути | Хто це робить |
-| --- | --- | --- |
-| `.env` на сервері | `PUBLIC_URL=https://trello.example.org` | ви (або `install.sh` спитає) |
-| сертифікат HTTPS і nginx | на `trello.example.org` | команди беруть домен із `.env` самі |
-| claude.ai → Add custom connector | `https://trello.example.org/mcp` | ви, після встановлення |
+> **Важливо.** Токен Trello дає доступ до всіх дошок акаунта, включно з гостьовими. Хто має доступ
+> до сервера або знає пароль входу конектора, той бачить ці дошки (а з увімкненим записом — змінює).
+> Ставте сервер лише туди, яким керуєте самі.
 
-Якщо десь стоїть інший домен — не видасться сертифікат або claude.ai не зможе увійти.
-
-> **Важливо.** Токен Trello дає доступ до всіх дошок акаунта, включно з гостьовими.
-> Хто має доступ до `.env` або знає пароль входу конектора, той бачить ці дошки
-> (а з увімкненим записом — може їх змінювати). Ставте сервер лише туди, яким керуєте самі.
-
-### Одною командою
-
-Перед запуском потрібні лише дві речі: A-запис домену вказує на IP сервера і ви увійшли
-на сервер під звичайним користувачем, не root (див. крок 1 нижче). Далі:
+Увійдіть на сервер під звичайним користувачем (не root — якщо є лише root, скрипт підкаже, що робити)
+і запустіть:
 
 ```bash
 bash <(curl -fsSL https://github.com/yuri-mish/trello-mcp-server/raw/main/install.sh)
 ```
 
-Скрипт спитає домен, ключ і токен Trello, а решту зробить сам: Docker, nginx, сертифікат HTTPS, збірка,
-запуск, ротація логів. Наприкінці покаже адресу конектора і пароль для входу.
-Повторний запуск тієї ж команди оновлює сервер до свіжої версії; налаштування не губляться.
+Скрипт спитає домен, ключ і токен Trello, а решту зробить сам. Наприкінці покаже адресу конектора й пароль —
+їх вписати в claude.ai: **Settings → Connectors → Add custom connector**.
 
-Нижче — те саме вручну, крок за кроком.
+Повторний запуск тієї ж команди оновлює сервер до свіжої версії; налаштування зберігаються.
 
-### Що знадобиться
-
-- сервер із публічною IP-адресою, від 512 МБ пам'яті;
-- домен або піддомен (як він пов'язаний із сервером — нижче);
-- акаунт Trello, від імені якого працюватиме сервер.
-
-### 1. Звичайний користувач (не root)
-
-Усе робіть під звичайним користувачем, а не під root, інакше контейнер не зможе читати
-налаштування і писати логи. Перевірка — команда `id -u` має показати `1000`.
-
-Якщо показує `0` (ви під root — так буває на новому VPS), створіть користувача й перейдіть під нього:
-
-```bash
-adduser mcp              # придумати пароль, решту питань можна пропустити Enter
-usermod -aG sudo mcp
-su - mcp
-```
-
-### 2. Docker, nginx, certbot
-
-```bash
-curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker "$USER"            # далі вийти з сервера й увійти знову
-sudo apt install -y git nginx certbot python3-certbot-nginx
-sudo ufw allow 'Nginx Full'                # лише якщо ufw увімкнено
-```
-
-### 3. Ключ і токен Trello
-
-1. **API Key.** Під потрібним акаунтом Trello відкрийте <https://trello.com/power-ups/admin>,
-   створіть Power-Up (потрібен будь-який власний workspace — безкоштовний підійде)
-   і на вкладці *API key* скопіюйте ключ — 32 символи.
-2. **Токен.** Під тим самим акаунтом відкрийте посилання, підставивши свій ключ:
-   ```
-   https://trello.com/1/authorize?expiration=never&scope=read,write&response_type=token&name=trello-mcp&key=ВАШ_КЛЮЧ
-   ```
-   Натисніть *Allow* і скопіюйте токен. Якщо запис на дошки не потрібен, у посиланні можна
-   лишити `scope=read`.
-
-Ключ і токен зберігайте як пароль.
-
-### 4. Код і `.env`
-
-```bash
-git clone https://github.com/yuri-mish/trello-mcp-server.git ~/trello-mcp
-cd ~/trello-mcp
-mkdir -p data logs
-cp .env.example .env
-chmod 600 .env
-nano .env
-```
-
-У `.env` заповнити:
-
-| Змінна | Що вписати |
-| --- | --- |
-| `PUBLIC_URL` | `https://` і ваш домен, напр. `https://trello.example.org`, без `/` у кінці |
-| `OAUTH_PASSWORD` | пароль для підключення конектора, від 12 символів. Згенерувати: `openssl rand -base64 18` |
-| `TRELLO_API_KEY`, `TRELLO_TOKEN` | ключ і токен з кроку 3 |
-| `TRELLO_WRITE_ENABLED` | `true`, якщо Claude має змінювати дошки; `false` — лише читання |
-| `TRELLO_ALLOWED_BOARDS` | необов'язково: обмежити сервер переліком дошок (id, shortLink або URL через кому) |
-
-`HOST`, `PORT`, `OAUTH_DATA_DIR` і `LOG_FILE` не чіпати: у контейнері їх задає `docker-compose.yml`.
-
-### 5. Збірка і запуск
-
-```bash
-docker compose --env-file /dev/null up -d --build
-curl -s http://127.0.0.1:6040/healthz      # має містити "trello":"configured"
-docker logs trello-mcp --tail 20
-```
-
-Ключ `--env-file /dev/null` потрібен у **кожній** команді `docker compose`: без нього compose
-сам читає `.env`, підставляє значення зі знаком `$` і друкує їхні уривки.
-Контейнер сам піднімається після збою і після перезавантаження сервера.
-
-Якщо в `healthz` не `configured` — ключа або токена немає в `.env` чи вони записані з помилкою;
-після виправлення `.env` досить `docker restart trello-mcp`.
-
-### 6. HTTPS
-
-```bash
-cd ~/trello-mcp
-DOMAIN=$(sed -n 's#^PUBLIC_URL=https://##p' .env)    # домен із .env
-echo "$DOMAIN"                                    # перевірка: має бути ваш домен
-sudo certbot certonly --nginx -d "$DOMAIN"
-sed "s/trello.example.com/$DOMAIN/g" deploy/nginx-trello.example.com.conf \
-  | sudo tee "/etc/nginx/sites-available/$DOMAIN" >/dev/null
-sudo ln -s "/etc/nginx/sites-available/$DOMAIN" /etc/nginx/sites-enabled/
-sudo nginx -t && sudo systemctl reload nginx
-curl -s "https://$DOMAIN/healthz"
-```
-
-Сертифікат certbot продовжує сам. Порт 6040 назовні не відкритий — лише через nginx.
-
-### 7. Підключення в claude.ai
-
-1. **Settings → Connectors → Add custom connector**, URL — ваш `PUBLIC_URL` з `/mcp` у кінці, напр. `https://trello.example.org/mcp`.
-2. Відкриється сторінка входу: пароль з `OAUTH_PASSWORD`.
-3. Галочка «Дозволити також змінювати дошки» видно лише при `TRELLO_WRITE_ENABLED=true`.
-   Без неї конектор тільки читає.
-4. Перевірка: попросіть Claude викликати `whoami` — він покаже акаунт Trello.
-
-### 8. Ротація логів (необов'язково)
-
-Журнал `docker logs` обмежений сам, а `logs/out.jsonl` росте. Щоб він не займав диск:
-
-```bash
-sed -e "s#/home/deploy/trello-mcp#$HOME/trello-mcp#g" -e "s/su deploy deploy/su $USER $USER/" \
-  deploy/logrotate-trello-mcp | sudo tee /etc/logrotate.d/trello-mcp >/dev/null
-sudo logrotate -d /etc/logrotate.d/trello-mcp      # перевірка без змін
-```
-
-### Оновлення
-
-```bash
-cd ~/trello-mcp
-git pull
-docker compose --env-file /dev/null up -d --build
-```
-
-`.env`, `data/` (входи конектора) і `logs/` при оновленні не змінюються — перепідключати нічого не треба.
-
-### Автоматичний деплой через `git push` (необов'язково)
+## Автоматичний деплой через `git push` (необов'язково)
 
 Так оновлюється сервер автора (`npm run deploy`). Налаштувати таке на своєму сервері:
 

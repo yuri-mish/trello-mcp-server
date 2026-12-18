@@ -1,0 +1,19 @@
+# /etc/logrotate.d/trello-mcp
+#
+# Ротація файлу логів контейнера.
+# Логи пише контейнер у /home/deploy/trello-mcp/logs, pm2-logrotate їх не бачить.
+#
+# copytruncate — бо файл відкритий процесом у контейнері, а сигналу на
+# перевідкриття логу він не має.
+
+/home/deploy/trello-mcp/logs/out.jsonl
+{
+    su deploy deploy
+    size 50M
+    rotate 7
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+}

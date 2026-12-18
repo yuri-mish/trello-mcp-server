@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+#
+# Хук розгортання. Лежить у /home/deploy/repos/trello-mcp.git/hooks/post-receive
+# і спрацьовує на `git push deploy main` з робочої машини.
+#
+# Послідовність: викласти код -> зібрати образ -> замінити контейнер -> перевірити здоровʼя.
+# Якщо перевірка не проходить, автоматично повертаємось на попередній комміт.
+# Поки образ збирається, стара версія працює.
+#
+# Сам хук не оновлюється пушем: після зміни цього файлу скопіювати його на сервер.
+#
+# .env, data/ і logs/ не відстежуються git, тож checkout їх не чіпає.
+
+set -euo pipefail
+
+GIT_REPO=/home/deploy/repos/trello-mcp.git
+WORK=/home/deploy/trello-mcp
+BRANCH=main
+APP=trello-mcp
+IMAGE=trello-mcp
+HEALTH_URL=https://trello.example.com/healthz
+STAMP="$WORK/.deployed-sha"
+
+# Усередині хука git нав'язує власні змінні — вони зламали б роботу з іншим деревом.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_QUARANTINE_PATH
+
+git_work() { git --git-dir="$GIT_REPO" --work-tree="$WORK" -c advice.detachedHead=false "$@"; }
+
+log() { printf '\033[36m==>\033[0m %s\n' "$*"; }
+err() { printf '\033[31m!!!\033[0m %s\n' "$*" >&2; }
+
+# Кожен крок перевіряється явно: усередині функції, викликаної в умові if,
+# set -e не діє, тож без "|| return 1" невдала збірка дійшла б до перезапуску
+# і хук відрапортував би успіх зі старим образом.
+build_and_restart() {
+  local sha=$1
+
+  if docker image inspect "$IMAGE:$sha" >/dev/null 2>&1; then
+    log "образ $IMAGE:${sha:0:8} уже зібраний"
+  else
+    log 'збірка образу'
+    docker build --quiet -t "$IMAGE:$sha" "$WORK" >/dev/null || { err 'збірка образу не вдалася'; return 1; }
+  fi
+  docker tag "$IMAGE:$sha" "$IMAGE:current" || { err 'docker tag не вдався'; return 1; }
+
+  log "запуск контейнера $APP"
+  # --env-file /dev/null: інакше compose сам читає .env і друкує уривки значень із $.
+  ( cd "$WORK" && docker compose --env-file /dev/null --progress quiet up -d --no-build >/dev/null ) || { err 'docker compose up не вдався'; return 1; }
+  return 0
+}
+
+# Лишаємо образи поточної і попередньої версії — для миттєвого відкоту.
+prune_images() {
+  local tag
+  docker image ls "$IMAGE" --format '{{.Tag}}' | while read -r tag; do
+    case "$tag" in
+      current | "$1" | "${2:-$1}" | '<none>') ;;
+      *) docker image rm "$IMAGE:$tag" >/dev/null 2>&1 || true ;;
+    esac
+  done
+}
+
+health_ok() {
+  for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    sleep 2
+    if curl -fsS --max-time 5 "$HEALTH_URL" 2>/dev/null | grep -q '"ok":true'; then
+      log "перевірка здоровʼя пройдена (спроба $attempt)"
+      return 0
+    fi
+  done
+  return 1
+}
+
+while read -r _old new ref; do
+  if [ "$ref" != "refs/heads/$BRANCH" ]; then
+    log "гілка ${ref#refs/heads/} ігнорується, розгортається лише $BRANCH"
+    continue
+  fi
+
+  PREV=$(cat "$STAMP" 2>/dev/null || echo '')
+  log "розгортання ${new:0:8}${PREV:+ (поточний ${PREV:0:8})}"
+
+  git_work checkout -f "$new"
+
+  if build_and_restart "$new" && health_ok; then
+    printf '%s\n' "$new" > "$STAMP"
+    prune_images "$new" "$PREV"
+    log "готово: $(git --git-dir="$GIT_REPO" log -1 --format='%s' "$new")"
+  else
+    err 'розгортання не пройшло перевірку'
+    if [ -n "$PREV" ]; then
+      err "відкочуюсь на ${PREV:0:8}"
+      git_work checkout -f "$PREV"
+      if build_and_restart "$PREV" && health_ok; then
+        err 'відкат успішний, сервіс працює на попередній версії'
+      else
+        err 'ВІДКАТ ТЕЖ НЕ ВДАВСЯ — потрібне втручання вручну'
+      fi
+    else
+      err 'немає попередньої версії для відкату'
+    fi
+    exit 1
+  fi
+done

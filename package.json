@@ -1,0 +1,37 @@
+{
+  "name": "trello-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Remote MCP server for Trello (REST API, member token incl. guest boards) with OAuth 2.1",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/src/server.js",
+    "dev": "tsc -p tsconfig.json && node --env-file-if-exists=.env.local --enable-source-maps dist/src/server.js",
+    "check:trello": "tsc -p tsconfig.json && node --env-file-if-exists=.env.local --enable-source-maps dist/scripts/check-trello.js",
+    "deploy": "npm run typecheck && git push deploy main",
+    "server:logs": "ssh example.com \"tail -f /home/deploy/trello-mcp/logs/out.jsonl\"",
+    "server:status": "ssh example.com \"docker ps -a --filter name=^trello-mcp$; curl -s https://trello.example.com/healthz\"",
+    "server:restart": "ssh example.com \"docker restart trello-mcp && sleep 5 && curl -s https://trello.example.com/healthz\"",
+    "server:set-trello": "tsc -p tsconfig.json && node dist/scripts/set-trello-secrets.js",
+    "server:password": "ssh example.com \"grep ^OAUTH_PASSWORD= /home/deploy/trello-mcp/.env\"",
+    "state": "node scripts/state.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "pino": "^10.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.8",
+    "pino-pretty": "^13.2.0",
+    "typescript": "^5.9.3"
+  }
+}

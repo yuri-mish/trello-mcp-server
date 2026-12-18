@@ -1,0 +1,30 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Сервер локально (.env.local)",
+      "type": "node",
+      "request": "launch",
+      "preLaunchTask": "Зібрати",
+      "program": "${workspaceFolder}/dist/src/server.js",
+      "runtimeArgs": ["--env-file-if-exists=${workspaceFolder}/.env.local", "--enable-source-maps"],
+      "outFiles": ["${workspaceFolder}/dist/**/*.js"],
+      "sourceMaps": true,
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "skipFiles": ["<node_internals>/**", "${workspaceFolder}/node_modules/**"]
+    },
+    {
+      "name": "Перевірити ключ і токен Trello",
+      "type": "node",
+      "request": "launch",
+      "preLaunchTask": "Зібрати",
+      "program": "${workspaceFolder}/dist/scripts/check-trello.js",
+      "runtimeArgs": ["--env-file-if-exists=${workspaceFolder}/.env.local", "--enable-source-maps"],
+      "outFiles": ["${workspaceFolder}/dist/**/*.js"],
+      "sourceMaps": true,
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    }
+  ]
+}

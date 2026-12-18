@@ -101,7 +101,20 @@ nginx-vhost `trello.example.com` окремим файлом, сертифіка
 - домен або піддомен, A-запис якого вказує на IP сервера;
 - акаунт Trello, від імені якого працюватиме сервер.
 
-### 1. Docker, nginx, certbot
+### 1. Звичайний користувач (не root)
+
+Усе робіть під звичайним користувачем, а не під root, інакше контейнер не зможе читати
+налаштування і писати логи. Перевірка — команда `id -u` має показати `1000`.
+
+Якщо показує `0` (ви під root — так буває на новому VPS), створіть користувача й перейдіть під нього:
+
+```bash
+adduser mcp              # придумати пароль, решту питань можна пропустити Enter
+usermod -aG sudo mcp
+su - mcp
+```
+
+### 2. Docker, nginx, certbot
 
 ```bash
 curl -fsSL https://get.docker.com | sudo sh
@@ -110,11 +123,7 @@ sudo apt install -y git nginx certbot python3-certbot-nginx
 sudo ufw allow 'Nginx Full'                # лише якщо ufw увімкнено
 ```
 
-Контейнер працює від користувача з uid 1000 і пише в теки `data/` і `logs/` поруч із кодом.
-Тому працюйте на сервері під користувачем, у якого теж uid 1000: перевірка — `id -u`.
-На Ubuntu це зазвичай перший створений користувач; хто це, покаже `getent passwd 1000`.
-
-### 2. Ключ і токен Trello
+### 3. Ключ і токен Trello
 
 1. **API Key.** Під потрібним акаунтом Trello відкрийте <https://trello.com/power-ups/admin>,
    створіть Power-Up (потрібен будь-який власний workspace — безкоштовний підійде)
@@ -128,7 +137,7 @@ sudo ufw allow 'Nginx Full'                # лише якщо ufw увімкн�
 
 Ключ і токен зберігайте як пароль.
 
-### 3. Код і `.env`
+### 4. Код і `.env`
 
 ```bash
 git clone <адреса цього репозиторію> ~/trello-mcp
@@ -145,13 +154,13 @@ nano .env
 | --- | --- |
 | `PUBLIC_URL` | `https://trello.example.org` — ваш домен, без `/` у кінці |
 | `OAUTH_PASSWORD` | пароль для підключення конектора, від 12 символів. Згенерувати: `openssl rand -base64 18` |
-| `TRELLO_API_KEY`, `TRELLO_TOKEN` | ключ і токен з кроку 2 |
+| `TRELLO_API_KEY`, `TRELLO_TOKEN` | ключ і токен з кроку 3 |
 | `TRELLO_WRITE_ENABLED` | `true`, якщо Claude має змінювати дошки; `false` — лише читання |
 | `TRELLO_ALLOWED_BOARDS` | необов'язково: обмежити сервер переліком дошок (id, shortLink або URL через кому) |
 
 `HOST`, `PORT`, `OAUTH_DATA_DIR` і `LOG_FILE` не чіпати: у контейнері їх задає `docker-compose.yml`.
 
-### 4. Збірка і запуск
+### 5. Збірка і запуск
 
 ```bash
 docker compose --env-file /dev/null up -d --build
@@ -166,7 +175,7 @@ docker logs trello-mcp --tail 20
 Якщо в `healthz` не `configured` — ключа або токена немає в `.env` чи вони записані з помилкою;
 після виправлення `.env` досить `docker restart trello-mcp`.
 
-### 5. HTTPS
+### 6. HTTPS
 
 ```bash
 DOMAIN=trello.example.org
@@ -180,7 +189,7 @@ curl -s "https://$DOMAIN/healthz"
 
 Сертифікат certbot продовжує сам. Порт 6040 назовні не відкритий — лише через nginx.
 
-### 6. Підключення в claude.ai
+### 7. Підключення в claude.ai
 
 1. **Settings → Connectors → Add custom connector**, URL `https://trello.example.org/mcp` — саме з `/mcp` у кінці.
 2. Відкриється сторінка входу: пароль з `OAUTH_PASSWORD`.
@@ -188,7 +197,7 @@ curl -s "https://$DOMAIN/healthz"
    Без неї конектор тільки читає.
 4. Перевірка: попросіть Claude викликати `whoami` — він покаже акаунт Trello.
 
-### 7. Ротація логів (необов'язково)
+### 8. Ротація логів (необов'язково)
 
 Журнал `docker logs` обмежений сам, а `logs/out.jsonl` росте. Щоб він не займав диск:
 

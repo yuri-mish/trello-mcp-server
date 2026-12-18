@@ -1,3 +1,5 @@
+**Українська** · [English](README.en.md) · [Deutsch](README.de.md)
+
 # trello-mcp
 
 Віддалений MCP-сервер для Trello, який підключається до claude.ai як власний конектор

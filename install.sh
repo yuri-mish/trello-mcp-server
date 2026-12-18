@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Встановлення trello-mcp на чистий сервер Ubuntu одним запуском:
 #
-#   bash <(curl -fsSL https://raw.githubusercontent.com/yuri-mish/trello-mcp-server/main/install.sh)
+#   bash <(curl -fsSL https://github.com/yuri-mish/trello-mcp-server/raw/main/install.sh)
 #
 # Питає домен і ключ із токеном Trello, решту робить сам: Docker, nginx, сертифікат HTTPS,
 # збірка, запуск, ротація логів. Повторний запуск безпечний:
@@ -163,6 +163,6 @@ fi
 [ "$SEND" = true ] && echo "  На сторінці входу поставте галочку, щоб дозволити зміни на дошках."
 cat <<TXT
 
-Оновити пізніше:  bash <(curl -fsSL https://raw.githubusercontent.com/yuri-mish/trello-mcp-server/main/install.sh)
+Оновити пізніше:  bash <(curl -fsSL https://github.com/yuri-mish/trello-mcp-server/raw/main/install.sh)
 Журнал:           docker logs $APP --tail 50
 TXT

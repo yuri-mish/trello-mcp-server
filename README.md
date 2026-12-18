@@ -112,7 +112,7 @@ nginx-vhost `trello.example.com` окремим файлом, сертифіка
 на сервер під звичайним користувачем, не root (див. крок 1 нижче). Далі:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/yuri-mish/trello-mcp-server/main/install.sh)
+bash <(curl -fsSL https://github.com/yuri-mish/trello-mcp-server/raw/main/install.sh)
 ```
 
 Скрипт спитає домен, ключ і токен Trello, а решту зробить сам: Docker, nginx, сертифікат HTTPS, збірка,

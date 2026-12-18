@@ -5,7 +5,11 @@
 тому бачить **усі дошки, куди запрошено акаунт, включно з гостьовими**. Офіційний
 конектор Trello вимагає workspaceId і з гостьовими дошками не працює.
 
+Поставити на свій сервер — розділ [«Встановлення на новий сервер»](#встановлення-на-новий-сервер).
+
 ## Підключення (один раз)
+
+Команди `npm run server:*` нижче налаштовані на сервер автора; на власному сервері — див. «Встановлення на новий сервер».
 
 1. **API Key.** Під гостьовим акаунтом Trello відкрийте <https://trello.com/power-ups/admin>,
    створіть Power-Up (знадобиться будь-який власний workspace — безкоштовний підійде)
@@ -80,3 +84,142 @@ npm run state           # зведення: версія, healthz, помилк�
 Docker-контейнер `trello-mcp` (порт 127.0.0.1:6040, лише читання ФС, без привілеїв),
 nginx-vhost `trello.example.com` окремим файлом, сертифікат Let's Encrypt (webroot).
 Каталог `/home/deploy/trello-mcp`: `.env` (0600), `data/` (OAuth-клієнти й хеші токенів), `logs/`.
+
+## Встановлення на новий сервер
+
+Покроково, від чистого сервера до підключеного конектора. Приклади — для Ubuntu 22.04 / 24.04,
+усі команди виконуються на сервері. Замість `trello.example.org` підставте свій домен.
+
+> **Важливо.** Токен Trello дає доступ до всіх дошок акаунта, включно з гостьовими.
+> Хто має доступ до `.env` або знає пароль входу конектора, той бачить ці дошки
+> (а з увімкненим записом — може їх змінювати). Ставте сервер лише туди, яким керуєте самі.
+
+### Що знадобиться
+
+- сервер із публічною IP-адресою, від 512 МБ пам'яті;
+- домен або піддомен, A-запис якого вказує на IP сервера;
+- акаунт Trello, від імені якого працюватиме сервер.
+
+### 1. Docker, nginx, certbot
+
+```bash
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker "$USER"            # далі вийти з сервера й увійти знову
+sudo apt install -y git nginx certbot python3-certbot-nginx
+sudo ufw allow 'Nginx Full'                # лише якщо ufw увімкнено
+```
+
+Контейнер працює від користувача з uid 1000 і пише в теки `data/` і `logs/` поруч із кодом.
+Тому працюйте на сервері під користувачем, у якого теж uid 1000: перевірка — `id -u`.
+На Ubuntu це зазвичай перший створений користувач; хто це, покаже `getent passwd 1000`.
+
+### 2. Ключ і токен Trello
+
+1. **API Key.** Під потрібним акаунтом Trello відкрийте <https://trello.com/power-ups/admin>,
+   створіть Power-Up (потрібен будь-який власний workspace — безкоштовний підійде)
+   і на вкладці *API key* скопіюйте ключ — 32 символи.
+2. **Токен.** Під тим самим акаунтом відкрийте посилання, підставивши свій ключ:
+   ```
+   https://trello.com/1/authorize?expiration=never&scope=read,write&response_type=token&name=trello-mcp&key=ВАШ_КЛЮЧ
+   ```
+   Натисніть *Allow* і скопіюйте токен. Якщо запис на дошки не потрібен, у посиланні можна
+   лишити `scope=read`.
+
+Ключ і токен зберігайте як пароль.
+
+### 3. Код і `.env`
+
+```bash
+git clone <адреса цього репозиторію> ~/trello-mcp
+cd ~/trello-mcp
+mkdir -p data logs
+cp .env.example .env
+chmod 600 .env
+nano .env
+```
+
+У `.env` заповнити:
+
+| Змінна | Що вписати |
+| --- | --- |
+| `PUBLIC_URL` | `https://trello.example.org` — ваш домен, без `/` у кінці |
+| `OAUTH_PASSWORD` | пароль для підключення конектора, від 12 символів. Згенерувати: `openssl rand -base64 18` |
+| `TRELLO_API_KEY`, `TRELLO_TOKEN` | ключ і токен з кроку 2 |
+| `TRELLO_WRITE_ENABLED` | `true`, якщо Claude має змінювати дошки; `false` — лише читання |
+| `TRELLO_ALLOWED_BOARDS` | необов'язково: обмежити сервер переліком дошок (id, shortLink або URL через кому) |
+
+`HOST`, `PORT`, `OAUTH_DATA_DIR` і `LOG_FILE` не чіпати: у контейнері їх задає `docker-compose.yml`.
+
+### 4. Збірка і запуск
+
+```bash
+docker compose --env-file /dev/null up -d --build
+curl -s http://127.0.0.1:6040/healthz      # має містити "trello":"configured"
+docker logs trello-mcp --tail 20
+```
+
+Ключ `--env-file /dev/null` потрібен у **кожній** команді `docker compose`: без нього compose
+сам читає `.env`, підставляє значення зі знаком `$` і друкує їхні уривки.
+Контейнер сам піднімається після збою і після перезавантаження сервера.
+
+Якщо в `healthz` не `configured` — ключа або токена немає в `.env` чи вони записані з помилкою;
+після виправлення `.env` досить `docker restart trello-mcp`.
+
+### 5. HTTPS
+
+```bash
+DOMAIN=trello.example.org
+sudo certbot certonly --nginx -d "$DOMAIN"
+sed "s/trello.example.com/$DOMAIN/g" deploy/nginx-trello.example.com.conf \
+  | sudo tee "/etc/nginx/sites-available/$DOMAIN" >/dev/null
+sudo ln -s "/etc/nginx/sites-available/$DOMAIN" /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+curl -s "https://$DOMAIN/healthz"
+```
+
+Сертифікат certbot продовжує сам. Порт 6040 назовні не відкритий — лише через nginx.
+
+### 6. Підключення в claude.ai
+
+1. **Settings → Connectors → Add custom connector**, URL `https://trello.example.org/mcp` — саме з `/mcp` у кінці.
+2. Відкриється сторінка входу: пароль з `OAUTH_PASSWORD`.
+3. Галочка «Дозволити також змінювати дошки» видно лише при `TRELLO_WRITE_ENABLED=true`.
+   Без неї конектор тільки читає.
+4. Перевірка: попросіть Claude викликати `whoami` — він покаже акаунт Trello.
+
+### 7. Ротація логів (необов'язково)
+
+Журнал `docker logs` обмежений сам, а `logs/out.jsonl` росте. Щоб він не займав диск:
+
+```bash
+sed -e "s#/home/deploy/trello-mcp#$HOME/trello-mcp#g" -e "s/su deploy deploy/su $USER $USER/" \
+  deploy/logrotate-trello-mcp | sudo tee /etc/logrotate.d/trello-mcp >/dev/null
+sudo logrotate -d /etc/logrotate.d/trello-mcp      # перевірка без змін
+```
+
+### Оновлення
+
+```bash
+cd ~/trello-mcp
+git pull
+docker compose --env-file /dev/null up -d --build
+```
+
+`.env`, `data/` (входи конектора) і `logs/` при оновленні не змінюються — перепідключати нічого не треба.
+
+### Автоматичний деплой через `git push` (необов'язково)
+
+Так оновлюється сервер автора (`npm run deploy`). Налаштувати таке на своєму сервері:
+
+```bash
+# на сервері
+git init --bare ~/repos/trello-mcp.git
+cp ~/trello-mcp/deploy/post-receive ~/repos/trello-mcp.git/hooks/
+chmod +x ~/repos/trello-mcp.git/hooks/post-receive
+nano ~/repos/trello-mcp.git/hooks/post-receive     # GIT_REPO, WORK і HEALTH_URL — свої
+# на робочій машині
+git remote add deploy <користувач>@<сервер>:repos/trello-mcp.git
+```
+
+Хук збирає образ, замінює контейнер, перевіряє `/healthz` і при невдачі сам повертається
+на попередню версію.
